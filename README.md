@@ -24,6 +24,7 @@
 
 设计要点：
 
+- **无现场安装服务**：上表所有服务全部随包（Linux x86_64），首次启动自动解包到应用数据目录并初始化，不需要在机器上预装 Node/PostgreSQL/Redis/PostgREST，也不需要现场安装任何中间件。安装包拷入后开箱即用。
 - 单后端单端口：只有 `server.ts`（Bun）监听平台端口 3000；其余进程全部由它拉起并监督。
 - 首次启动把 `runtime/runtime.tar.gz` 解到数据目录（校验 sha256），用随包 patchelf 把 node/postgres/redis 的 ELF 解释器指向随包 glibc（PostgREST 是静态链接二进制，无需处理），随后依次启动 PostgreSQL → Redis → 数据库迁移 → ToolJet 服务端 → PostgREST（网关的 `pre_config` 函数由服务端启动时创建，故最后启动）。
 - 多窗口：每个窗口一个 Bun 后端，用 `flock` + `.service-socket` 选出主窗口起一套服务，其余窗口把 HTTP/WebSocket 代理到主窗口的 socket，登录态共享。
@@ -82,14 +83,14 @@ $ACDE_APP_DATA/
 
 `acde.config.jsonc` 声明，页面内注册（工具条脚本里 `await import('acde:actions')`），同源调用、复用当前窗口登录态：
 
-| action | 作用 | 只读 |
-| --- | --- | --- |
-| `get_status` | 运行状态（phase/端口/版本/日志尾部） | 是 |
-| `get_logs` | 最近日志（1-400 行） | 是 |
-| `create_workspace` | 首次初始化：超级管理员 + 默认工作区 | 否 |
-| `create_app` | 创建前端应用，返回 `openPath` | 否 |
-| `create_table` | 在 ToolJet 内置数据库建表（默认 id/name 两列） | 否 |
-| `open_page` | 在应用窗口打开站内路径（新窗口） | 否 |
+| action | 作用 | 测试数据 | 预期结果 | 只读 |
+| --- | --- | --- | --- | --- |
+| `get_status` | 运行状态（phase/端口/版本/日志尾部） | `{}` | `ok:true`，含 `phase:"ready"`、端口、ToolJet/Node/PostgreSQL/Redis/PostgREST 版本 | 是 |
+| `get_logs` | 最近日志（1-400 行） | `{"lines":5}` | `ok:true`，`output` 为最近 5 行日志文本 | 是 |
+| `create_workspace` | 首次初始化：超级管理员 + 默认工作区 | `{"workspaceName":"Smoke Workspace","name":"Admin","email":"admin@acde.local","password":"acde-smoke-pass"}` | 首次调用成功返回工作区信息；已初始化后返回错误（防重复初始化） | 否 |
+| `create_app` | 创建前端应用，返回 `openPath` | `{"name":"Action Demo"}` | 工作区出现应用 `Action Demo`，`output.openPath` 可打开 | 否 |
+| `create_table` | 在 ToolJet 内置数据库建表（默认 id/name 两列） | `{"tableName":"action_orders","columns":[{"name":"id","type":"serial"},{"name":"customer","type":"character varying"},{"name":"amount","type":"double precision"}]}` | 内置数据库出现 `action_orders`（id/customer/amount 三列），可在数据库页面看到 | 否 |
+| `open_page` | 在应用窗口打开站内路径（新窗口） | `{"path":"/"}` | 返回打开的路径，新窗口加载 ToolJet 首页 | 否 |
 
 示例（总管调用 `create_table`）：
 
@@ -120,7 +121,83 @@ $ACDE_APP_DATA/
 3. **内置数据库建表，表单写入后表格查到**：ToolJet 数据库页面建表（或 `create_table`），表单提交写入后表格组件显示数据。
 4. **发布后在另一个窗口使用**：发布应用，用 `open_page` 或应用窗口内链接打开；多窗口共享登录（同源 http://acde.local）。
 
-`scripts/test-package.sh` 自动覆盖 1、2（创建应用）、3（建表并列出）与工具条注入；表单拖拽/发布流程需在浏览器中人工体验。
+以上 1–4 全部有自动化实测覆盖（见下节验收记录）：`scripts/test-package.sh`（含重启持久化）+ `scripts/browser-e2e/e2e-full.mjs`（真实 Chrome 全流程）。
+
+## 验收记录（2026-12-09 实测）
+
+环境：Dopame OS `acdev 1.2.3-ces.10`（比赛修复版镜像），WSL2 Ubuntu 24.04 x86_64；被测对象为本仓库 `acdev build` 产物 `.acde/backend/server.js`（Bun 启动，平台内监听私有 AF_UNIX socket；本轮自动化为了本机 Chrome 直连，用同名 TCP 监听 3000 并 `host-resolver-rules` 映射 `acde.local`）。浏览器：Chrome 157 headless（puppeteer-core）。
+
+复现方式：
+
+```bash
+# 终端 1：全新数据目录启动打包产物（真实 TCP 监听便于本机浏览器）
+cd .acde/backend && ACDE_APP_DATA=/tmp/e2e-data ACDE_APP_SOCKETS=/tmp/e2e-sockets bun server.js
+
+# 终端 2：浏览器全流程（需 Node + `npm i puppeteer-core`；CHROME_PATH 可覆盖 Chrome 位置）
+cd scripts/browser-e2e && node e2e-full.mjs    # 截图输出到 ./evidence/
+```
+
+**第 2 步 · 拖组件搭表单应用**（脚本 Phase B/C）
+在浏览器里从工作区首页点「Create an app」创建「E2E Demo 984733」，打开构建器；从组件面板拖入 Form 与 Data Table 两个组件，组件在画布上实际渲染（PackComponent 渲染于 Shadow DOM 内，脚本按 shadowRoot 校验）。刷新编辑器后两个组件仍在（自动保存生效）。
+证据：`evidence/01-editor-form.png`、`02-editor-table.png`、`03-reload-persisted.png`。
+
+**第 3 步 · 内置数据库建表，表单写入后表格查到**（脚本 Phase D/E/G）
+在 ToolJet 内置数据库创建表 `e2e_items_984733`（id serial + name varchar）并写入种子行「Migration probe 984733」；创建 `list_rows` 查询 `getrows` 并绑定 DataTable 的 data 为 `{{queries.getrows.data}}`；在**发布后的第二个窗口**（viewer）的表单里填 Name=Jane Doe、Email=jane@acme.test 并点击 Submit。表单 onSubmit 事件链先执行 `create_row`（写入 `{{components.form1.data.name}}`）再执行 `getrows` 刷新，表格出现新行「Jane Doe」，页脚从 1 row 变为 2 rows。
+数据库层实证（同一数据目录 psql）：`select * from "workspace_…"."<table_id>"` 返回 `1 Migration probe 984733`、`2 Jane Doe`。
+证据：`evidence/06-viewer-form-filled.png`、`07-viewer-submitted.png`。
+
+**第 4 步 · 发布后在另一个窗口使用**（脚本 Phase F/F2/G）
+在构建器里通过版本下拉「Save version」把 v1 发布（`GET /api/apps/:id/versions` 返回 `status: PUBLISHED`）；再调用发布按钮同一接口 `PUT /api/apps/:id/release`，`current_version_id` 生效。新开浏览器窗口访问 `http://acde.local/applications/<appId>/home`，应用以发布版渲染：表格显示数据库行、表单可交互，登录态共享（同源 cookie）。
+证据：`evidence/04-published.png`、`05-released.png`、`06/07`（viewer 窗口）。
+
+**第 1 步 · 创建工作区和管理员 + 重启持久化**（`scripts/test-package.sh` 实测输出）
+
+```
+backend is ready
+checking migration endpoints
+checking the ToolJet web client is served and instrumented
+creating the admin user and default workspace
+creating an application
+creating a ToolJet DB table
+listing ToolJet DB tables
+checking the app builder route renders
+restarting the backend on the same data directory
+backend is ready after the restart
+verifying login and data survive the restart
+apps and ToolJet DB tables survived the restart
+all smoke checks passed
+```
+
+同一数据目录重启后：重新登录成功，冒烟创建的应用与 ToolJet DB 表原样存在；浏览器 E2E 里「刷新编辑器组件仍在」与「发布版在新窗口可用」也分别验证了编辑态与发布态的持久化。
+
+**actions 自测（`acdev dev` 会话内逐个调用，Q17）**
+
+在 `acdev dev` 会话（同一套 `acdev.config.jsonc` 与运行数据目录）中，页面加载后工具条脚本完成 `acde:actions` 注册，随后用 CLI 逐个实测 6 个动作，参数与预期同「总管能力」表：
+
+```bash
+acdev action tooljet get_status '{}'
+acdev action tooljet get_logs '{"lines":5}'
+acdev action tooljet create_workspace '{"workspaceName":"Smoke Workspace","name":"Admin","email":"admin@acde.local","password":"acde-smoke-pass"}'
+acdev action tooljet create_app '{"name":"Action Demo"}'
+acdev action tooljet create_table '{"tableName":"action_orders","columns":[{"name":"id","type":"serial"},{"name":"customer","type":"character varying"},{"name":"amount","type":"double precision"}]}'
+acdev action tooljet open_page '{"path":"/"}'
+```
+
+实测结果（全部 `ok: true`，调用期间后端 0 次重启）：
+
+- `get_status` → `phase:"ready"`、四端口（postgres/upstream 为 unix socket，redis/postgrest 为 127.0.0.1 随机端口）、ToolJet v4.0.10-lts / Node v22.23.4 / PostgreSQL 16.16 / Redis 8.12.0 / PostgREST 12.0.2。
+- `get_logs` → 返回最近 5 行日志。
+- `create_workspace`（空实例首次调用）→ 创建 Smoke Workspace 与管理员 admin@acde.local 会话；已初始化后再次调用返回 `HTTP_403`（防重复初始化成立）。
+- `create_app` → 工作区出现管理端应用「Action Demo」，`openPath=/smoke-workspace/apps/<appId>`。
+- `create_table` → 内置数据库建表 `action_orders`（id/customer/amount 三列）成功并返回 table id。
+- `open_page` → `{opened:"/"}`，新窗口加载 ToolJet 首页。
+
+> 排障记录：`acdev dev` 下页面用 `location.reload()` 完成「加载页 → 应用页」过渡会被当作 devreload 触发后端重启，形成重启循环；加载页已改为 `fetch('/')` + `document.write` 原地过渡（生产环境同样生效），循环消失。
+
+## 使用的 AI 工具
+
+- **Qoder IDE 编码代理（agent 模式）**：完成绝大部分工程工作 —— 侦察上游部署（镜像层、ToolJet 服务端/前端结构、部署环境变量）、编写打包脚本（`scripts/package-runtime.sh`）与单后端编排（`server.ts`）、工具条/自检页/actions 桥、故障诊断（PackComponent 的 Shadow DOM 渲染、ToolJet DB 查询签名、版本发布/Release 链路）、以及 Puppeteer 全流程 E2E 脚本的编写与执行。
+- 浏览器内人工复核：组件拖拽结果、发布产物截图核对、验收口径取舍。
 
 ## 已知边界
 

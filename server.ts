@@ -691,8 +691,12 @@ function loadingPage(): string {
     "<p role=\"status\">" +
     escapeHtml(status) +
     "</p>" +
-    "<script>(function poll(){fetch('/_dopame/ready',{cache:'no-store'}).then(function(r){return r.json()}).then(function(s){" +
-    "if(s.ready){location.reload();return}" +
+    // In-place transition instead of location.reload(): in `acdev dev` a
+    // page-initiated reload is a devreload, which restarts the backend and,
+    // with a boot-gated app, turns into a reload/restart loop.
+    "<script>function enter(){fetch('/',{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('not ready');return r.text()}).then(function(h){document.open();document.write(h);document.close()}).catch(function(){setTimeout(enter,900)})}" +
+    "(function poll(){fetch('/_dopame/ready',{cache:'no-store'}).then(function(r){return r.json()}).then(function(s){" +
+    "if(s.ready){enter();return}" +
     "if(s.status){document.querySelector('[role=status]').textContent=s.status}" +
     "setTimeout(poll,900)}).catch(function(){setTimeout(poll,1500)})})()</script>"
   );

@@ -92,4 +92,30 @@ apiw -f -b "$jar" "http://localhost/api/tooljet-db/organizations/$org_id/tables"
 echo "checking the app builder route renders"
 apiw -f -b "$jar" "http://localhost/$org_slug/apps/$app_slug" | grep -qi '<!doctype html' || fail "app builder page"
 
+echo "restarting the backend on the same data directory"
+kill "$backend_pid" 2>/dev/null || fail "failed to stop the backend for the restart test"
+for _ in $(seq 1 60); do kill -0 "$backend_pid" 2>/dev/null || break; sleep 1; done
+kill -0 "$backend_pid" 2>/dev/null && kill -9 "$backend_pid" 2>/dev/null || true
+wait "$backend_pid" 2>/dev/null || true
+bun --preload ./.acde/backend/acde-listen.js .acde/backend/server.js >> "$work/backend.log" 2>&1 &
+backend_pid=$!
+ready=
+for _ in $(seq 1 600); do
+  ready=$(api http://localhost/_dopame/ready 2>/dev/null || true)
+  case $ready in *'"ready":true'*) break ;; esac
+  case $ready in *'"phase":"error"'*) fail "backend reported an error after the restart" ;; esac
+  kill -0 "$backend_pid" 2>/dev/null || fail "backend exited after the restart"
+  sleep 2
+done
+case $ready in *'"ready":true'*) ;; *) fail "backend did not become ready after the restart" ;; esac
+echo "backend is ready after the restart"
+
+echo "verifying login and data survive the restart"
+api -f -c "$jar" -X POST http://localhost/api/authenticate \
+  -H 'content-type: application/json' \
+  -d '{"email":"admin@acde.local","password":"acde-smoke-pass"}' >/dev/null || fail "login after restart"
+apiw -f -b "$jar" http://localhost/api/apps | grep -q 'Smoke App' || fail "apps did not survive the restart"
+apiw -f -b "$jar" "http://localhost/api/tooljet-db/organizations/$org_id/tables" | grep -q smoke_table || fail "ToolJet DB tables did not survive the restart"
+echo "apps and ToolJet DB tables survived the restart"
+
 echo "all smoke checks passed"
