@@ -1,27 +1,103 @@
 {
   "$schema": "./acde.config.schema.json",
-  // A window app: a plain web page (index.html), with an optional backend in server.ts. System features come from
-  // acde:* modules (import { fs } from 'acde:fs'), granted by capabilities. For editor types write
-  // /// <reference types="@acde/api/app" /> (the app modules; shell modules are only for desktops and their own apps).
   "type": "app",
-  "id": "my-app",
-  "label": "My App",
-  // icon: a freedesktop icon name (application-x-executable, accessories-calculator …) or an .svg / .png in the project (like "icon.svg"),
-  // copied into the package at build time.
-  "icon": "application-x-executable",
-  "entry": "index.html",
-  // capabilities: the system features the app uses. "fs": true gives the app's private folder and the folders the user
-  // picks for it; name public places in fs.roots, and declaring one is what gives the app access to it:
-  // "fs": { "roots": ["documents"] }
-  // (desktop, documents, downloads, music, pictures, videos).
+  "id": "tooljet",
+  "label": "ToolJet",
+  "icon": "applications-development",
+  // The page is the ToolJet web client served by the packaged ToolJet server
+  // (NestJS) which the Bun backend starts together with PostgreSQL, Redis and
+  // PostgREST from inside the application package.
+  "entry": "/",
+  "size": [1440, 900],
+  "heapMb": 2048,
+  "multiple": true,
+  "backend": {
+    "entry": "server.ts",
+    "port": 3000,
+    "files": ["runtime", "upstream-listen.cjs"]
+  },
   "capabilities": {},
-  // optional: capabilities the app can run without; they are not imported statically but taken with
-  // await import('acde:<name>'), which rejects where the platform lacks them.
-  "optional": [],
-  // services: desktop services the app uses (import 'acde:<name>'); not the name of a system module.
-  "services": [],
-  // requests: the private requests the app accepts (another app calls open('my-app', { kind: '<name>' }));
-  // schemes: the URL schemes whose links it opens (lower case, without the colon).
-  "requests": [],
-  "schemes": []
+  // Actions operate the running ToolJet instance from the page (same-origin,
+  // authenticated by the session cookie of the active window).
+  "actions": [
+    {
+      "name": "get_status",
+      "description": "返回 ToolJet 应用运行状态：阶段、端口、随包服务版本与最近日志。",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "get_logs",
+      "description": "读取后端最近日志（环形缓冲，每行一个服务标签）。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "lines": { "type": "number", "description": "1-400，默认 120" } },
+        "additionalProperties": false
+      },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "create_workspace",
+      "description": "首次初始化：创建超级管理员与默认工作区（等价于打开 ToolJet 时的注册向导）。仅当实例还没有用户时可用。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceName": { "type": "string", "description": "工作区名称" },
+          "name": { "type": "string", "description": "管理员姓名" },
+          "email": { "type": "string", "description": "管理员邮箱" },
+          "password": { "type": "string", "description": "管理员密码" }
+        },
+        "required": ["workspaceName", "name", "email", "password"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "create_app",
+      "description": "在当前工作区创建一个前端应用（应用构建器），返回可打开的应用路径。需要先登录。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "name": { "type": "string", "description": "应用名称" } },
+        "required": ["name"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "create_table",
+      "description": "在当前工作区的 ToolJet 内置数据库（PostgREST）中创建一张表，默认带 id/name 两列。需要先登录。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tableName": { "type": "string", "description": "表名，字母数字下划线，≤32 字符" },
+          "columns": {
+            "type": "array",
+            "description": "可选列定义，缺省为 id serial + name character varying",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "type": {
+                  "type": "string",
+                  "description": "serial | integer | bigint | character varying | double precision | boolean | timestamp with time zone | jsonb"
+                }
+              },
+              "required": ["name", "type"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["tableName"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "open_page",
+      "description": "在应用窗口里打开一个 ToolJet 页面路径（新窗口），例如 / 或工作区的应用列表。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "path": { "type": "string", "description": "以 / 开头的站内路径" } },
+        "required": ["path"],
+        "additionalProperties": false
+      }
+    }
+  ]
 }

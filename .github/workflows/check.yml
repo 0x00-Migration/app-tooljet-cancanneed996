@@ -17,24 +17,44 @@ env:
   # When changing it, run `acdev sdk update` with that acdev so .acde-sdk/ matches.
   ACDEV_VERSION: 1.2.3
   ACDEV_DIST: https://dl.0x00.community/agentcomputer/acdev
+  DOCKER_MIRRORS: https://dockerproxy.net,https://docker.1panel.live,https://docker.1ms.run
 
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
       - name: Install acdev
         run: |
           curl -fsSL "$ACDEV_DIST/install.sh" | sh -s -- --version "$ACDEV_VERSION" --no-modify-path
           echo "$HOME/.acdev/bin" >> "$GITHUB_PATH"
       - run: acdev --version
+      # Node, Redis and the ToolJet build come from the upstream image layers;
+      # the runner only provides the PostgreSQL 16 package that
+      # scripts/package-runtime.sh stages from.
+      - name: Install runtime source packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-16
+      - name: Cache image layers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/tooljet-dopame/layers
+          key: tooljet-layers-v4.0.10-lts-${{ hashFiles('scripts/package-runtime.sh') }}
+      - name: Package the ToolJet runtime
+        run: bash scripts/package-runtime.sh
       - run: bun install --frozen-lockfile
       - run: acdev check --platform linux
       - run: acdev build
+      - name: Smoke-test the packaged backend
+        run: bash scripts/test-package.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ github.sha }}

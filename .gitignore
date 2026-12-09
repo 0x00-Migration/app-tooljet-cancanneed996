@@ -1,2 +1,6 @@
 node_modules/
 .acde/
+runtime/
+app-data/
+.cache/
+*.log
