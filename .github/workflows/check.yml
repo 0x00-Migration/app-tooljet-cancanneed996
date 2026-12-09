@@ -13,10 +13,12 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Star Hunter uses acdev 1.2.3: the app backend (server.ts) runs on Bun.
-  # When changing it, run `acdev sdk update` with that acdev so .acde-sdk/ matches.
-  ACDEV_VERSION: 1.2.3
-  ACDEV_DIST: https://dl.0x00.community/agentcomputer/acdev
+  # Star Hunter pins acdev to the fixed 1.2.3 build the organizers ship
+  # (1.2.3-ces.10, the default of the ces installer): the app backend
+  # (server.ts) runs on Bun. When changing it, run `acdev sdk update` with
+  # that acdev so .acde-sdk/ matches.
+  ACDEV_VERSION: 1.2.3-ces.10
+  ACDEV_DIST: https://dl.0x00.community/ces/acdev
   DOCKER_MIRRORS: https://dockerproxy.net,https://docker.1panel.live,https://docker.1ms.run
 
 jobs:
