@@ -852,6 +852,22 @@ function toolbarScript(): string {
         window.open(path, '_blank', 'noopener');
         return { ok: true, output: { opened: path } };
       });
+      m.handle('list_tables', async function () {
+        var ws = await session();
+        var r = await callAs(ws.id, '/api/tooljet-db/organizations/' + ws.id + '/tables');
+        return r.status < 400 ? { ok: true, output: { tables: r.data } } : fail(r.status, r.data);
+      });
+      m.handle('seed_demo_data', async function (args) {
+        var ws = await session();
+        var tableName = String(args.tableName || '');
+        var rows = Array.isArray(args.rows) ? args.rows : [];
+        if (!tableName || !rows.length) return { error: { code: 'invalid_args', message: '需要 tableName 和非空 rows 数组' } };
+        var r = await callAs(ws.id, '/api/tooljet-db/organizations/' + ws.id + '/table/' + encodeURIComponent(tableName) + '/rows', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ rows: rows })
+        });
+        return r.status < 400 ? { ok: true, output: { inserted: rows.length, table: tableName } } : fail(r.status, r.data);
+      });
     } catch (error) {}
   })();
 })();

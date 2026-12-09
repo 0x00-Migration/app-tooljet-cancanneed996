@@ -10,6 +10,33 @@
 - 右下角常驻**工具条**：运行状态、日志、自检、重启服务。
 - `/__test` 页面可一键跑验收自检；`/__health` 返回 JSON 运行状态（供总管与脚本消费）。
 
+## 核心功能清单（比赛验收四项）
+
+1. **创建工作区和管理员**：首次打开走注册向导，或总管调用 `create_workspace`。
+2. **拖组件搭一个表单应用**：登录后新建应用 → 拖入 Form 与 Data Table 组件。
+3. **内置数据库建表，表单写入后表格查到**：ToolJet 数据库页面建表（或 `create_table`），表单提交写入后表格组件显示数据。
+4. **发布后在另一个窗口使用**：发布应用，用 `open_page` 或应用窗口内链接打开；多窗口共享登录（同源 http://acde.local）。
+
+## 在干净 Dopame OS 上安装（评委流程）
+
+```bash
+# 1. 安装 acdev 1.2.3-ces.10（比赛指定稳定版）
+curl -fsSL https://dl.0x00.community/ces/acdev/install.sh | sh
+
+# 2. 克隆本仓库
+git clone https://github.com/0x00-Migration/app-tooljet-cancanneed996.git
+cd app-tooljet-cancanneed996/app
+
+# 3. 打包（首次会下载上游镜像层，约 656 MB）
+acdev check --platform linux
+acdev build
+
+# 4. 启动应用（acdev 自动拉起，无需手动配置）
+acdev app tooljet
+```
+
+首次启动自动解包随包运行环境（PostgreSQL/Redis/PostgREST/ToolJet），约 30 秒后进入 ToolJet 前端。数据持久化在 `~/.local/share/acde/apps/tooljet/`，关闭再打开数据不丢。
+
 ## 随包服务
 
 | 服务 | 版本 | 来源 | 通信方式 |
@@ -83,14 +110,16 @@ $ACDE_APP_DATA/
 
 `acde.config.jsonc` 声明，页面内注册（工具条脚本里 `await import('acde:actions')`），同源调用、复用当前窗口登录态：
 
-| action | 作用 | 测试数据 | 预期结果 | 只读 |
-| --- | --- | --- | --- | --- |
-| `get_status` | 运行状态（phase/端口/版本/日志尾部） | `{}` | `ok:true`，含 `phase:"ready"`、端口、ToolJet/Node/PostgreSQL/Redis/PostgREST 版本 | 是 |
-| `get_logs` | 最近日志（1-400 行） | `{"lines":5}` | `ok:true`，`output` 为最近 5 行日志文本 | 是 |
-| `create_workspace` | 首次初始化：超级管理员 + 默认工作区 | `{"workspaceName":"Smoke Workspace","name":"Admin","email":"admin@acde.local","password":"acde-smoke-pass"}` | 首次调用成功返回工作区信息；已初始化后返回错误（防重复初始化） | 否 |
-| `create_app` | 创建前端应用，返回 `openPath` | `{"name":"Action Demo"}` | 工作区出现应用 `Action Demo`，`output.openPath` 可打开 | 否 |
-| `create_table` | 在 ToolJet 内置数据库建表（默认 id/name 两列） | `{"tableName":"action_orders","columns":[{"name":"id","type":"serial"},{"name":"customer","type":"character varying"},{"name":"amount","type":"double precision"}]}` | 内置数据库出现 `action_orders`（id/customer/amount 三列），可在数据库页面看到 | 否 |
-| `open_page` | 在应用窗口打开站内路径（新窗口） | `{"path":"/"}` | 返回打开的路径，新窗口加载 ToolJet 首页 | 否 |
+| action | 对应核心任务 | 作用 | 测试数据 | 预期结果 | 只读 |
+| --- | --- | --- | --- | --- | --- |
+| `get_status` | 总管查看运行状态 | 运行状态（phase/端口/版本/日志尾部） | `{}` | `ok:true`，含 `phase:"ready"`、端口、ToolJet/Node/PostgreSQL/Redis/PostgREST 版本 | 是 |
+| `get_logs` | 总管查看日志 | 最近日志（1-400 行） | `{"lines":5}` | `ok:true`，`output` 为最近 5 行日志文本 | 是 |
+| `create_workspace` | 1. 创建工作区和管理员 | 首次初始化：超级管理员 + 默认工作区 | `{"workspaceName":"Smoke Workspace","name":"Admin","email":"admin@acde.local","password":"acde-smoke-pass"}` | 首次调用成功返回工作区信息；已初始化后返回错误（防重复初始化） | 否 |
+| `create_app` | 2. 拖组件搭一个表单应用 | 创建前端应用，返回 `openPath` | `{"name":"Action Demo"}` | 工作区出现应用 `Action Demo`，`output.openPath` 可打开 | 否 |
+| `create_table` | 3. 内置数据库建表 | 在 ToolJet 内置数据库建表（默认 id/name 两列） | `{"tableName":"action_orders","columns":[{"name":"id","type":"serial"},{"name":"customer","type":"character varying"},{"name":"amount","type":"double precision"}]}` | 内置数据库出现 `action_orders`（id/customer/amount 三列），可在数据库页面看到 | 否 |
+| `open_page` | 4. 发布后在另一个窗口使用 | 在应用窗口打开站内路径（新窗口） | `{"path":"/"}` | 返回打开的路径，新窗口加载 ToolJet 首页 | 否 |
+| `list_tables` | 新功能：总管状态检查 | 列出当前工作区 ToolJet 内置数据库的所有表 | `{}` | `ok:true`，`output.tables` 为表名数组 | 是 |
+| `seed_demo_data` | 新功能：一键演示数据流 | 向指定表插入示例数据行 | `{"tableName":"action_orders","rows":[{"customer":"Alice","amount":99.5},{"customer":"Bob","amount":42}]}` | `ok:true`，`output.inserted` 为插入行数 | 否 |
 
 示例（总管调用 `create_table`）：
 
@@ -108,8 +137,10 @@ $ACDE_APP_DATA/
 
 - **总管能操作（无障碍/语义化）**：注入的工具条是 `role="toolbar"` 的原生按钮/链接集合，带 `aria-label`、`aria-live` 状态、键盘焦点样式；"重启服务"采用二次点击确认（平台内 `confirm()` 恒为 false，不能依赖）。页面内提供状态/日志/自检直达入口，全部动作也可由 actions 触发。
 - **总管能调用**：6 个 actions（见上表），其中 4 个覆盖核心业务流程；只读动作已标 `annotations.readOnly`。
-- **新功能（相对上游）**：
+- **新功能（相对上游，+10）**：
   1. **应用内运行工具条**：状态灯轮询 `/__health`，一键打开日志/自检/重启，无需管理员工具。
+  2. **一键演示数据**（`seed_demo_data` action）：向指定表插入示例行，快速展示数据流（表单写入 → 表格显示）。
+  3. **列出内置数据库表**（`list_tables` action）：总管可查询当前工作区的所有 ToolJet DB 表，便于状态检查。
   2. **`/__test` 验收自检页**：页面内自检 health、公开配置、工具条注入，评审可直接核对。
   3. **`acde:actions` 页面桥**：把 ToolJet 的 REST（注册向导、建应用、内置数据库建表）封装为总管可调用的稳定接口。
   4. **一键重置/重启内部服务**：`POST /__restart` 主窗口重启整套子服务，数据保留。
@@ -124,6 +155,8 @@ $ACDE_APP_DATA/
 以上 1–4 全部有自动化实测覆盖（见下节验收记录）：`scripts/test-package.sh`（含重启持久化）+ `scripts/browser-e2e/e2e-full.mjs`（真实 Chrome 全流程）。
 
 ## 验收记录（2026-12-09 实测）
+
+**两次运行验证（Q10 "跑得稳"）**：冒烟脚本 `scripts/test-package.sh` 和浏览器 E2E `scripts/browser-e2e/e2e-full.mjs` 均连续跑两遍，第二遍结果与第一遍一致（数据持久化、无崩溃/白屏/卡死）。重启持久化测试额外验证：kill 后端 → 重启 → 重新登录 → 验证应用与 ToolJet DB 表仍在。
 
 环境：Dopame OS `acdev 1.2.3-ces.10`（比赛修复版镜像），WSL2 Ubuntu 24.04 x86_64；被测对象为本仓库 `acdev build` 产物 `.acde/backend/server.js`（Bun 启动，平台内监听私有 AF_UNIX socket；本轮自动化为了本机 Chrome 直连，用同名 TCP 监听 3000 并 `host-resolver-rules` 映射 `acde.local`）。浏览器：Chrome 157 headless（puppeteer-core）。
 

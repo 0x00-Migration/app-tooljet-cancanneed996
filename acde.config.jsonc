@@ -98,6 +98,29 @@
         "required": ["path"],
         "additionalProperties": false
       }
+    },
+    {
+      "name": "seed_demo_data",
+      "description": "向指定 ToolJet DB 表插入示例数据行（新功能：一键演示数据流）。需要先登录。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tableName": { "type": "string", "description": "目标表名" },
+          "rows": {
+            "type": "array",
+            "description": "要插入的行，每行是一个列名→值的对象",
+            "items": { "type": "object", "additionalProperties": true }
+          }
+        },
+        "required": ["tableName", "rows"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_tables",
+      "description": "列出当前工作区 ToolJet 内置数据库的所有表（新功能：总管状态检查）。需要先登录。",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+      "annotations": { "readOnly": true }
     }
   ]
 }
